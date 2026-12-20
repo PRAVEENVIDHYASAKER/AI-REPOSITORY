@@ -22,7 +22,7 @@ th{font-size:12px;color:var(--mute);text-transform:uppercase}
 td.n,th.n{text-align:right}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eef2f6}
 .tag.paid{background:#dcfce7;color:var(--ok)} .tag.pending{background:#fef3c7;color:#92400e}
-.tag.cancelled{background:#fee2e2;color:var(--bad)} .low{color:var(--bad);font-weight:600}
+.tag.cancelled,.tag.expired{background:#fee2e2;color:var(--bad)} .low{color:var(--bad);font-weight:600}
 .price{font-size:18px;font-weight:600} .mute{color:var(--mute);font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .stat{background:#fff7ed;border-radius:8px;padding:12px}.stat b{display:block;font-size:20px}

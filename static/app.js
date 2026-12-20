@@ -13,10 +13,13 @@ async function api(path, method = "GET", data) {
   if (data !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(data); }
   const r = await fetch("/api" + path, opt);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { toast(j.error || "Something went wrong", true); throw new Error(j.error); }
+  if (!r.ok) { toast(j.error || "Something went wrong", true); const e = new Error(j.error); e.isApi = true; throw e; }
   return j;
 }
-const safe = fn => async (...a) => { try { await fn(...a); } catch (e) { if (e.message && !/Failed to fetch/.test(e.message)) return; } };
+const safe = fn => async (...a) => {
+  try { await fn(...a); }
+  catch (e) { if (e.isApi) return; console.error(e); toast("Unexpected error. Please try again.", true); }
+};
 
 async function boot() {
   const m = await fetch("/api/me").then(r => r.json());
@@ -38,9 +41,11 @@ function go(route, arg) {
   location.hash = route;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === route));
   const needs = { cart: 0, orders: 0, inventory: 1, suppliers: 1, reports: 1 };
+  const known = ["shop", "login", "register", "cart", "orders", "inventory", "suppliers", "reports"];
+  if (!known.includes(route)) route = "shop";
   if (route in needs && !S.user) route = "login";
   if (needs[route] === 1 && S.user?.role !== "admin") route = "shop";
-  (pages[route] || pages.shop)(arg);
+  pages[route](arg);
 }
 
 const pages = {};
@@ -60,7 +65,8 @@ pages.register = () => {
     <label>Name<input name="name" required></label>
     <label>Email<input name="email" type="email" required></label>
     <label>Phone<input name="phone"></label>
-    <label>Password (6+ characters)<input name="password" type="password" minlength="6" required></label>
+    <label>GSTIN (optional, for business invoices)<input name="gstin" maxlength="15" style="text-transform:uppercase"></label>
+    <label>Password (8+ characters)<input name="password" type="password" minlength="8" required></label>
     <button>Register</button></form>`;
   $("form").onsubmit = safe(async e => {
     e.preventDefault(); await api("/register", "POST", Object.fromEntries(new FormData(e.target)));
@@ -122,7 +128,7 @@ pages.orders = safe(async () => {
     <tr><th>#</th>${admin ? "<th>Customer</th>" : ""}<th>Date</th><th>Items</th><th class="n">Total</th><th>Status</th><th></th></tr>
     ${os.map(o => `<tr><td>${o.id}</td>${admin ? `<td>${esc(o.customer)}</td>` : ""}<td>${esc(o.created_at)}</td>
     <td>${o.items.map(i => `${esc(i.name)} ×${i.qty}`).join("<br>")}</td><td class="n">${money(o.total)}</td>
-    <td><span class="tag ${o.status}">${o.status}</span></td><td>
+    <td><span class="tag ${o.status}">${o.status}</span>${o.status === "pending" && o.expires_at ? `<div class="mute">Pay before ${esc(o.expires_at)}</div>` : ""}</td><td>
     ${o.status === "pending" ? `<button data-pay="${o.id}">Pay</button> <button class="bad" data-cancel="${o.id}">Cancel</button>` : ""}
     ${o.status === "paid" ? `<button class="sec" data-bill="${o.id}">Bill</button>` : ""}</td></tr>`).join("") || `<tr><td class="mute">No orders yet.</td></tr>`}</table></div>`;
   document.querySelectorAll("[data-pay]").forEach(b => b.onclick = () => payDialog(+b.dataset.pay));
@@ -140,12 +146,14 @@ function payDialog(id) {
   $("form").onsubmit = safe(async e => { e.preventDefault(); await api(`/orders/${id}/pay`, "POST", { method: e.target.method.value }); toast("Payment successful"); pages.bill(id); });
 }
 pages.bill = safe(async id => {
-  const b = await api(`/orders/${id}/bill`);
+  const b = await api(`/orders/${id}/bill`), inter = b.igst > 0;
   view.innerHTML = `<div class="card invoice"><h2>${esc(b.shop)}</h2><div class="mute">GSTIN ${esc(b.gstin)}</div><hr>
-    <p><b>Invoice ${esc(b.invoice_no)}</b><br>Date: ${esc(b.paid_at)}<br>Customer: ${esc(b.customer)}<br>Payment: ${esc(b.payment_method).toUpperCase()} (${esc(b.payment_ref)})</p>
-    <table><tr><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">GST</th><th class="n">Amount</th></tr>
-    ${b.items.map(i => `<tr><td>${esc(i.name)}<div class="mute">${esc(i.sku)}</div></td><td class="n">${i.qty}</td><td class="n">${money(i.unit_price)}</td><td class="n">${i.gst_rate}% (${money(i.tax)})</td><td class="n">${money(i.line)}</td></tr>`).join("")}</table>
-    <p style="text-align:right">Subtotal ${money(b.subtotal)}<br>GST ${money(b.tax)}<br><b>Total ${money(b.total)}</b></p>
+    <p><b>Tax invoice ${esc(b.invoice_no)}</b><br>Date: ${esc(b.paid_at)}<br>Customer: ${esc(b.customer)}${b.customer_gstin ? `<br>Customer GSTIN: ${esc(b.customer_gstin)}` : ""}
+    <br>Supply: ${esc(b.supply)}<br>Payment: ${esc(b.payment_method).toUpperCase()} (${esc(b.payment_ref)})</p>
+    <table><tr><th>Item</th><th>HSN</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Taxable</th><th class="n">${inter ? "IGST" : "CGST"}</th>${inter ? "" : '<th class="n">SGST</th>'}</tr>
+    ${b.items.map(i => `<tr><td>${esc(i.name)}<div class="mute">${esc(i.sku)}</div></td><td>${esc(i.hsn || "-")}</td><td class="n">${i.qty}</td><td class="n">${money(i.unit_price)}</td><td class="n">${money(i.line)}</td>
+      <td class="n">${inter ? `${money(i.igst)} <span class="mute">${i.gst_rate}%</span>` : `${money(i.cgst)} <span class="mute">${i.gst_rate / 2}%</span>`}</td>${inter ? "" : `<td class="n">${money(i.sgst)} <span class="mute">${i.gst_rate / 2}%</span></td>`}</tr>`).join("")}</table>
+    <p style="text-align:right">Taxable value ${money(b.subtotal)}<br>${inter ? `IGST ${money(b.igst)}` : `CGST ${money(b.cgst)}<br>SGST ${money(b.sgst)}`}<br><b>Total ${money(b.total)}</b></p>
     <button class="noprint" onclick="window.print()">Print</button> <button class="sec noprint" id="back">Back</button></div>`;
   $("#back").onclick = () => go("orders");
 });
@@ -173,7 +181,7 @@ function partForm(p, sups) {
   p = p || { gst_rate: 18, stock: 0, min_stock: 5, compat: [] };
   const f = (n, l, t = "text", ex = "") => `<label>${l}<input name="${n}" type="${t}" value="${esc(p[n] ?? "")}" ${ex}></label>`;
   view.innerHTML = `<form class="card"><h2>${p.id ? "Edit" : "New"} part</h2><div class="row">
-    ${f("sku", "SKU", "text", "required")}${f("name", "Name", "text", "required")}${f("category", "Category")}${f("brand", "Brand")}</div><div class="row">
+    ${f("sku", "SKU", "text", "required")}${f("name", "Name", "text", "required")}${f("category", "Category")}${f("brand", "Brand")}${f("hsn", "HSN code", "text", 'pattern="\\d{4,8}" maxlength="8"')}</div><div class="row">
     ${f("price", "Price (₹)", "number", 'step="0.01" min="0" required')}${f("cost", "Cost (₹)", "number", 'step="0.01" min="0"')}${f("gst_rate", "GST %", "number", 'step="0.01" min="0" max="100"')}
     ${f("stock", "Stock", "number", 'min="0"')}${f("min_stock", "Reorder level", "number", 'min="0"')}
     <label>Supplier<select name="supplier_id"><option value="">-</option>${sups.map(s => `<option value="${s.id}" ${s.id === p.supplier_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label></div>
