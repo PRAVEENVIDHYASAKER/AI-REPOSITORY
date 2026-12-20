@@ -2,3 +2,5 @@ shop.db
 __pycache__/
 *.pyc
 server.log
+local.env.ps1
+.venv/

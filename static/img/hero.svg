@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220" role="img" aria-label="Sports car and superbike"><g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#e10600" stroke-width="4" opacity=".75"><path d="M10 70h70M0 90h110M20 110h60M6 130h80"/></g>
+<g stroke="#f3f4f6" stroke-width="5">
+<path d="M70 158l6-26 78-14 52-36c14-10 34-14 64-14h58c22 0 40 8 58 24l22 20 50 8c14 4 20 14 20 28v10"/>
+<path d="M96 158h40M214 158h150M424 158h20"/>
+<path d="M206 82l-30 34M262 68l-4 46M262 114H176M258 68c34-2 66 0 92 6l36 40H262" stroke-width="4"/>
+<path d="M388 114h34" stroke="#e10600" stroke-width="6"/>
+<path d="M70 132l-8 8" /><path d="M456 124h24" stroke="#e10600" stroke-width="6"/>
+<circle cx="168" cy="160" r="30" fill="#0b0d10"/><circle cx="168" cy="160" r="13" stroke="#e10600" stroke-width="4"/>
+<circle cx="404" cy="160" r="30" fill="#0b0d10"/><circle cx="404" cy="160" r="13" stroke="#e10600" stroke-width="4"/>
+</g>
+<g stroke="#f3f4f6" stroke-width="5" transform="translate(0 6)">
+<circle cx="516" cy="152" r="28" fill="#0b0d10"/><circle cx="516" cy="152" r="10" stroke="#e10600" stroke-width="4"/>
+<circle cx="610" cy="152" r="28" fill="#0b0d10"/><circle cx="610" cy="152" r="10" stroke="#e10600" stroke-width="4"/>
+<path d="M516 152l22-44 40-10 22 54M538 108l-12-18h18M578 98l4-10 22-6M578 98l-14 26-34 28"/>
+<path d="M536 102c14-14 38-14 52-6" stroke="#e10600" stroke-width="9"/>
+<path d="M600 80l18-4"/>
+</g></g></svg>

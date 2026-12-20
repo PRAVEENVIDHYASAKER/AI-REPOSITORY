@@ -64,7 +64,7 @@ if os.environ.get("TRUST_PROXY") == "1":  # only behind exactly one reverse prox
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # ------------------------------------------------------------------ schema
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def parts_ddl(name="parts"):
@@ -78,7 +78,8 @@ def parts_ddl(name="parts"):
   reserved INTEGER NOT NULL DEFAULT 0,
   min_stock INTEGER NOT NULL DEFAULT 5,
   supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
-  active INTEGER NOT NULL DEFAULT 1)"""
+  active INTEGER NOT NULL DEFAULT 1,
+  image TEXT)"""
 
 
 def orders_ddl(name="orders"):
@@ -191,8 +192,21 @@ def migrate_v0_to_v1(conn):
         conn.execute("PRAGMA foreign_keys=ON")
 
 
+def migrate_v1_to_v2(conn):
+    """Optional product image (URL or /static/img path) on parts."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if not any(r[1] == "image" for r in conn.execute("PRAGMA table_info(parts)")):
+            conn.execute("ALTER TABLE parts ADD COLUMN image TEXT")
+        conn.execute("PRAGMA user_version=2")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
 # Ordered list of (target_version, function). Add new migrations at the end.
-MIGRATIONS = [(1, migrate_v0_to_v1)]
+MIGRATIONS = [(1, migrate_v0_to_v1), (2, migrate_v1_to_v2)]
 
 
 def migrate(conn):
@@ -578,8 +592,34 @@ def compat_map(conn, ids):
     return out
 
 
+IMAGE_RULES = (("battery", "battery"), ("wiper", "wiper"), ("clutch", "clutch"), ("spark", "sparkplug"),
+               ("air filter", "airfilter"), ("filter", "oilfilter"), ("brake", "brake"))
+
+
+def default_image(name, category):
+    text = f"{name} {category or ''}".lower()
+    for word, img in IMAGE_RULES:
+        if word in text:
+            return f"/static/img/{img}.svg"
+    return "/static/img/part.svg"
+
+
+def read_image(v):
+    """Empty, an https URL, or one of our own /static/img/ files. Nothing else is stored."""
+    v = (v or "").strip() if isinstance(v, str) or v is None else None
+    if v is None:
+        raise ApiError("Image must be text.")
+    if not v:
+        return None
+    if len(v) > 500 or any(ch.isspace() or ord(ch) < 32 for ch in v):
+        raise ApiError("Image URL is too long or has spaces.")
+    if not (v.startswith("https://") or re.fullmatch(r"/static/img/[\w.-]+\.(svg|png|jpg|jpeg|webp)", v)):
+        raise ApiError("Image must be an https:// link or a /static/img/ file.")
+    return v
+
+
 def part_out(r, comp, admin):
-    d = {"id": r["id"], "sku": r["sku"], "name": r["name"], "category": r["category"], "brand": r["brand"],
+    d = {"id": r["id"], "image": r["image"] or default_image(r["name"], r["category"]), "custom_image": r["image"] or "", "sku": r["sku"], "name": r["name"], "category": r["category"], "brand": r["brand"],
          "hsn": r["hsn"], "price": rupees(r["price_paise"]), "gst_rate": r["gst_rate"],
          "available": max(r["stock"] - r["reserved"], 0), "compat": comp}
     if admin:
@@ -636,7 +676,8 @@ def read_part_form(d):
              price_paise=to_paise(d.get("price"), "price"), cost_paise=to_paise(d.get("cost") or 0, "cost"),
              gst_rate=jnum(d.get("gst_rate", 18), "gst_rate", 0, 100),
              stock=jint(d.get("stock") or 0, "stock"), min_stock=jint(d.get("min_stock") or 5, "min_stock"),
-             supplier_id=jint(sup, "supplier_id", 1) if sup not in (None, "") else None)
+             supplier_id=jint(sup, "supplier_id", 1) if sup not in (None, "") else None,
+             image=read_image(d.get("image")))
     if p["hsn"] and not re.fullmatch(r"\d{4,8}", p["hsn"]):
         raise ApiError("HSN must be 4-8 digits.")
     return p
@@ -670,7 +711,7 @@ def save_compat(conn, pid, items):
 
 
 PART_COLS = ("sku", "name", "category", "brand", "hsn", "price_paise", "cost_paise", "gst_rate", "stock",
-             "min_stock", "supplier_id")
+             "min_stock", "supplier_id", "image")
 
 
 @app.post("/api/admin/parts")
@@ -787,7 +828,7 @@ def reorder_list():
 # ---------------------------------------------------------------------- cart
 def cart_rows(conn, uid):
     return conn.execute(
-        "SELECT c.qty, p.id, p.sku, p.name, p.hsn, p.price_paise, p.cost_paise, p.gst_rate, p.stock, p.reserved "
+        "SELECT c.qty, p.id, p.sku, p.name, p.hsn, p.price_paise, p.cost_paise, p.gst_rate, p.stock, p.reserved, p.image, p.category "
         "FROM cart_items c JOIN parts p ON p.id=c.part_id WHERE c.user_id=? AND p.active=1 ORDER BY p.name",
         (uid,)).fetchall()
 
@@ -799,7 +840,7 @@ def get_cart():
     for r in cart_rows(db(), g.user["id"]):
         line = r["price_paise"] * r["qty"]
         sub, tax = sub + line, tax + tax_of(line, r["gst_rate"])
-        items.append(dict(part_id=r["id"], sku=r["sku"], name=r["name"], price=rupees(r["price_paise"]), qty=r["qty"],
+        items.append(dict(part_id=r["id"], sku=r["sku"], name=r["name"], image=r["image"] or default_image(r["name"], r["category"]), price=rupees(r["price_paise"]), qty=r["qty"],
                           gst_rate=r["gst_rate"], line=rupees(line), available=max(r["stock"] - r["reserved"], 0)))
     return jsonify(items=items, subtotal=rupees(sub), tax=rupees(tax), total=rupees(sub + tax))
 
